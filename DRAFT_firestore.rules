@@ -1,0 +1,695 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedKetua() {
+      return isVerified() && request.auth.token.email == 'p2mummaspul@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isVerified() && hasUserDoc() && currentUserDoc().status == 'active';
+    }
+
+    function isKetuaLpm() {
+      return isBootstrappedKetua()
+        || (isActiveUser() && currentUserDoc().role == 'ketua_lpm')
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isStafLpm() {
+      return isKetuaLpm() || (isActiveUser() && currentUserDoc().role == 'admin_lpm');
+    }
+
+    function isAdminLpmOnly() {
+      return isActiveUser() && currentUserDoc().role == 'admin_lpm';
+    }
+
+    function canAuditUnit(unitId) {
+      return isStafLpm() || (
+        isActiveUser()
+        && currentUserDoc().role == 'auditor'
+        && (currentUserDoc().assignedUnitIds.size() == 0 || unitId in currentUserDoc().assignedUnitIds)
+      );
+    }
+
+    function isAuditeeForUnit(unitId) {
+      return isActiveUser()
+        && currentUserDoc().role == 'auditee'
+        && (unitId in currentUserDoc().assignedUnitIds);
+    }
+
+    function isRektor() {
+      return isActiveUser() && currentUserDoc().role == 'rektor';
+    }
+
+    function isWarek1Unit(unitId) {
+      return isActiveUser()
+        && currentUserDoc().role == 'warek_1'
+        && unitId in ['LPPM', 'LPIP', 'P4', 'BAA-SDM', 'Laboratorium', 'PTI-PDPT', 'Perpustakaan'];
+    }
+
+    function isWarek2Unit(unitId) {
+      return isActiveUser()
+        && currentUserDoc().role == 'warek_2'
+        && unitId in ['PIIBHC', 'BAUKSPK', 'Sekretariat-Univ'];
+    }
+
+    function isWarek3Unit(unitId) {
+      return isActiveUser()
+        && currentUserDoc().role == 'warek_3'
+        && unitId in ['LPB-KUI', 'LP2AIK', 'BKA', 'PBK-PKA'];
+    }
+
+    function canMonitorUnitAsLeader(unitId) {
+      return isRektor() || isWarek1Unit(unitId) || isWarek2Unit(unitId) || isWarek3Unit(unitId);
+    }
+
+    function canExecuteRtmForUnit(unitId) {
+      return isKetuaLpm() || isWarek1Unit(unitId) || isWarek2Unit(unitId) || isWarek3Unit(unitId);
+    }
+
+    function canReadUnit(unitId) {
+      return canAuditUnit(unitId) || isAuditeeForUnit(unitId) || canMonitorUnitAsLeader(unitId);
+    }
+
+    function isValidGoogleEvidenceUrl(url) {
+      return url is string
+        && url.size() <= 3000
+        && url.matches('^https://([a-zA-Z0-9-]+\\.)*(google\\.com|goo\\.gl|g\\.co|forms\\.gle)([/?#].*)?$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'authProvider', 'role', 'requestedRole',
+          'status', 'assignedUnitIds', 'requestedUnitId', 'activatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'authProvider', 'role', 'requestedRole',
+          'status', 'assignedUnitIds', 'requestedUnitId', 'activatedBy',
+          'photoUrl', 'nuptk', 'jabatan', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 180
+        && data.authProvider in ['email', 'google']
+        && data.role in ['pending', 'auditor', 'auditee', 'admin_lpm', 'ketua_lpm', 'rektor', 'warek_1', 'warek_2', 'warek_3']
+        && data.requestedRole in ['auditor', 'auditee', 'admin_lpm', 'ketua_lpm']
+        && data.status in ['pending', 'active', 'suspended']
+        && data.assignedUnitIds is list
+        && data.assignedUnitIds.size() <= 14
+        && (data.assignedUnitIds.size() == 0 || (data.assignedUnitIds[0] is string && data.assignedUnitIds[0].size() <= 40))
+        && data.requestedUnitId is string
+        && data.requestedUnitId.size() <= 40
+        && data.activatedBy is string
+        && data.activatedBy.size() <= 180
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 65000 && (data.photoUrl == '' || data.photoUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') || data.photoUrl.matches('^https://.*'))))
+        && (!('nuptk' in data) || (data.nuptk is string && data.nuptk.size() <= 40))
+        && (!('jabatan' in data) || (data.jabatan is string && data.jabatan.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOfficialSignatory(data, roleId) {
+      return data.keys().hasAll([
+          'roleId', 'ownerId', 'displayName', 'nuptk', 'jabatan', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roleId', 'ownerId', 'displayName', 'nuptk', 'jabatan', 'updatedAt'
+        ])
+        && data.roleId in ['ketua_lpm', 'rektor']
+        && data.roleId == roleId
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.nuptk is string
+        && data.nuptk.size() <= 40
+        && data.jabatan is string
+        && data.jabatan.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditSession(data) {
+      return data.keys().hasAll([
+          'ownerId', 'unitId', 'periode', 'auditorName', 'auditeeName',
+          'auditDate', 'status', 'answeredCount', 'avgScore', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'unitId', 'periode', 'auditorName', 'auditorNuptk',
+          'auditeeName', 'auditeeNuptk', 'auditDate', 'status',
+          'answeredCount', 'avgScore', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.unitId is string
+        && data.unitId.size() >= 2
+        && data.unitId.size() <= 40
+        && data.unitId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.periode is string
+        && data.periode.size() >= 2
+        && data.periode.size() <= 60
+        && data.auditorName is string
+        && data.auditorName.size() <= 120
+        && (!('auditorNuptk' in data) || (data.auditorNuptk is string && data.auditorNuptk.size() <= 40))
+        && data.auditeeName is string
+        && data.auditeeName.size() <= 120
+        && (!('auditeeNuptk' in data) || (data.auditeeNuptk is string && data.auditeeNuptk.size() <= 40))
+        && data.auditDate is string
+        && data.auditDate.size() <= 20
+        && data.status in ['draft', 'in_review', 'completed']
+        && data.answeredCount is number
+        && data.answeredCount >= 0
+        && data.answeredCount <= 200
+        && data.avgScore is number
+        && data.avgScore >= 0
+        && data.avgScore <= 4
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEntry(data, sessionId, itemId) {
+      return data.keys().hasAll([
+          'ownerId', 'sessionId', 'itemId', 'score', 'findingStatus',
+          'actualEvidence', 'findingNotes', 'rootCause', 'rtl',
+          'pic', 'deadline', 'verification', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sessionId', 'itemId', 'score', 'findingStatus',
+          'actualEvidence', 'findingNotes', 'rootCause', 'rtl',
+          'pic', 'deadline', 'verification', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.sessionId is string
+        && data.sessionId == sessionId
+        && data.itemId is string
+        && data.itemId == itemId
+        && data.itemId.size() >= 1
+        && data.itemId.size() <= 60
+        && data.itemId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.score in ['', '0', '1', '2', '3', '4', 'N/A']
+        && data.findingStatus in ['', 'Sesuai', 'Observasi', 'Ketidaksesuaian Minor', 'Ketidaksesuaian Mayor']
+        && data.actualEvidence is string
+        && data.actualEvidence.size() <= 3000
+        && data.findingNotes is string
+        && data.findingNotes.size() <= 3000
+        && data.rootCause is string
+        && data.rootCause.size() <= 2000
+        && data.rtl is string
+        && data.rtl.size() <= 2000
+        && data.pic is string
+        && data.pic.size() <= 150
+        && data.deadline is string
+        && data.deadline.size() <= 40
+        && data.verification is string
+        && data.verification.size() <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditActivityLog(data, sessionId) {
+      return data.keys().hasAll([
+          'ownerId', 'sessionId', 'itemId', 'actorName', 'actorRole',
+          'actionType', 'changedFields', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sessionId', 'itemId', 'actorName', 'actorRole',
+          'actionType', 'changedFields', 'summary', 'createdAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.sessionId is string
+        && data.sessionId == sessionId
+        && data.itemId is string
+        && data.itemId.size() >= 1
+        && data.itemId.size() <= 60
+        && data.itemId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.actorName is string
+        && data.actorName.size() >= 1
+        && data.actorName.size() <= 120
+        && data.actorRole in ['auditor', 'auditee', 'admin_lpm', 'ketua_lpm']
+        && data.actionType in ['created', 'updated']
+        && data.changedFields is list
+        && data.changedFields.size() >= 1
+        && data.changedFields.size() <= 10
+        && data.changedFields[0] is string
+        && data.changedFields[0].size() <= 40
+        && data.changedFields.hasOnly([
+          'score', 'findingStatus', 'actualEvidence', 'findingNotes',
+          'rootCause', 'rtl', 'pic', 'deadline', 'verification'
+        ])
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 1200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRtmReview(data) {
+      return data.keys().hasAll([
+          'ownerId', 'unitId', 'periode', 'tanggalRtm', 'pimpinanRtm',
+          'pesertaRtm', 'statusRtm', 'ringkasanKetercapaian', 'keputusanRtm',
+          'tindakLanjutPimpinan', 'updatedByName', 'updatedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'unitId', 'periode', 'tanggalRtm', 'pimpinanRtm',
+          'pesertaRtm', 'statusRtm', 'ringkasanKetercapaian', 'keputusanRtm',
+          'tindakLanjutPimpinan', 'updatedByName', 'updatedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.unitId is string
+        && data.unitId.size() >= 2
+        && data.unitId.size() <= 40
+        && data.unitId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.periode is string
+        && data.periode.size() >= 2
+        && data.periode.size() <= 60
+        && data.tanggalRtm is string
+        && data.tanggalRtm.size() <= 20
+        && data.pimpinanRtm is string
+        && data.pimpinanRtm.size() <= 120
+        && data.pesertaRtm is string
+        && data.pesertaRtm.size() <= 500
+        && data.statusRtm in ['belum_dilaksanakan', 'berjalan', 'selesai']
+        && data.ringkasanKetercapaian is string
+        && data.ringkasanKetercapaian.size() <= 3000
+        && data.keputusanRtm is string
+        && data.keputusanRtm.size() <= 3000
+        && data.tindakLanjutPimpinan is string
+        && data.tindakLanjutPimpinan.size() <= 2000
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 120
+        && data.updatedByRole in ['ketua_lpm', 'warek_1', 'warek_2', 'warek_3']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: admins ---
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isKetuaLpm());
+      allow list: if isKetuaLpm() && resource.data.uid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // --- Collection: users (PII isolated to owner, Staf LPM, or Ketua LPM) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isStafLpm());
+      allow list: if isStafLpm() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedKetua() && incoming().role == 'ketua_lpm' && incoming().status == 'active')
+          || (
+            incoming().role == 'pending'
+            && incoming().status == 'pending'
+            && incoming().assignedUnitIds.size() == 0
+            && incoming().activatedBy == ''
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (!('uid' in existing()) || incoming().uid == existing().uid)
+        && (
+          ('createdAt' in existing() && incoming().createdAt == existing().createdAt)
+          || (!('createdAt' in existing()) && incoming().createdAt == request.time)
+        )
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Ketua LPM activates/assigns or backfills any user profile
+          (
+            isKetuaLpm()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uid', 'displayName', 'email', 'authProvider', 'role', 'requestedRole',
+              'status', 'assignedUnitIds', 'requestedUnitId', 'activatedBy',
+              'photoUrl', 'nuptk', 'jabatan', 'createdAt', 'updatedAt'
+            ])
+          )
+          // Action 2: Staf LPM (admin_lpm) activates/assigns Auditor accounts only
+          || (
+            isAdminLpmOnly()
+            && ('createdAt' in existing())
+            && existing().role in ['pending', 'auditor']
+            && incoming().role == 'auditor'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'status', 'assignedUnitIds', 'activatedBy', 'updatedAt'
+            ])
+          )
+          // Action 3: Owner migrates legacy profile lacking required schema fields into pending queue
+          || (
+            isOwner(userId)
+            && (!('status' in existing()) || !('authProvider' in existing()) || !('createdAt' in existing()) || !('uid' in existing()))
+            && (!('role' in existing()) || existing().role == 'pending')
+            && (!('status' in existing()) || existing().status == 'pending')
+            && incoming().role == 'pending'
+            && incoming().status == 'pending'
+            && incoming().assignedUnitIds.size() == 0
+            && incoming().activatedBy == ''
+          )
+          // Action 4: Owner updates own display & identity profile without escalating role/status/units
+          || (
+            isOwner(userId)
+            && ('status' in existing())
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().assignedUnitIds == existing().assignedUnitIds
+            && incoming().activatedBy == existing().activatedBy
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'email', 'authProvider', 'requestedRole', 'requestedUnitId',
+              'photoUrl', 'nuptk', 'jabatan', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isKetuaLpm() && isValidId(userId);
+    }
+
+    // --- Collection: signatories (Non-PII institutional signatory Nama & NUPTK for official AMI reports) ---
+    match /signatories/{roleId} {
+      allow get: if isValidId(roleId) && isVerified();
+      allow list: if false;
+
+      allow create: if isValidId(roleId)
+        && isVerified()
+        && isValidOfficialSignatory(incoming(), roleId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (roleId == 'ketua_lpm' && isKetuaLpm())
+          || (roleId == 'rektor' && (isRektor() || isKetuaLpm()))
+        );
+
+      allow update: if isValidId(roleId)
+        && isVerified()
+        && isValidOfficialSignatory(incoming(), roleId)
+        && incoming().roleId == existing().roleId
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerId', 'displayName', 'nuptk', 'jabatan', 'updatedAt'
+        ])
+        && (
+          (roleId == 'ketua_lpm' && isKetuaLpm())
+          || (roleId == 'rektor' && (isRektor() || isKetuaLpm()))
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection: auditSessions ---
+    match /auditSessions/{sessionId} {
+      allow get: if isValidId(sessionId)
+        && isVerified()
+        && (
+          (resource == null && (isActiveUser() || isBootstrappedKetua()))
+          || (resource != null && canReadUnit(existing().unitId))
+        );
+
+      allow list: if isVerified() && canReadUnit(resource.data.unitId);
+
+      allow create: if isVerified()
+        && isValidId(sessionId)
+        && isValidAuditSession(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          canAuditUnit(incoming().unitId)
+          || (
+            isAuditeeForUnit(incoming().unitId)
+            && incoming().status == 'draft'
+            && incoming().answeredCount == 0
+            && incoming().avgScore == 0
+            && incoming().auditorName == ''
+            && (!('auditorNuptk' in incoming()) || incoming().auditorNuptk == '')
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(sessionId)
+        && isValidAuditSession(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().unitId == existing().unitId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isKetuaLpm()
+          || (
+            existing().status != 'completed'
+            && (
+              // Action: Auditor or Staf LPM updates session metadata & scores
+              (
+                canAuditUnit(existing().unitId)
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'periode', 'auditorName', 'auditorNuptk', 'auditeeName', 'auditeeNuptk',
+                  'auditDate', 'answeredCount', 'avgScore', 'status', 'updatedAt'
+                ])
+              )
+              // Action: Auditee updates auditeeName & auditeeNuptk only while session is active
+              || (
+                isAuditeeForUnit(existing().unitId)
+                && incoming().status == existing().status
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'auditeeName', 'auditeeNuptk', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(sessionId)
+        && isKetuaLpm();
+
+      // --- Subcollection: entries (Master Gate checks parent session unitId & status) ---
+      match /entries/{itemId} {
+        allow get: if isValidId(sessionId)
+          && isValidId(itemId)
+          && isVerified()
+          && exists(/databases/$(database)/documents/auditSessions/$(sessionId))
+          && canReadUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId);
+
+        allow list: if isVerified()
+          && isValidId(sessionId)
+          && exists(/databases/$(database)/documents/auditSessions/$(sessionId))
+          && canReadUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId);
+
+        allow create: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(itemId)
+          && isValidAuditEntry(incoming(), sessionId, itemId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/auditSessions/$(sessionId))
+          && (
+            isKetuaLpm()
+            || (
+              get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.status != 'completed'
+              && (
+                (
+                  canAuditUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId)
+                  && incoming().actualEvidence == ''
+                )
+                || (
+                  isAuditeeForUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId)
+                  && incoming().score == ''
+                  && incoming().findingStatus == ''
+                  && incoming().findingNotes == ''
+                  && incoming().verification == ''
+                  && (incoming().actualEvidence == '' || isValidGoogleEvidenceUrl(incoming().actualEvidence))
+                )
+              )
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(itemId)
+          && isValidAuditEntry(incoming(), sessionId, itemId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().sessionId == existing().sessionId
+          && incoming().itemId == existing().itemId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/auditSessions/$(sessionId))
+          && (
+            isKetuaLpm()
+            || (
+              get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.status != 'completed'
+              && (
+                // Action: Auditor or Staf LPM updates evaluation (cannot alter Auditee actualEvidence)
+                (
+                  canAuditUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId)
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'score', 'findingStatus', 'findingNotes',
+                    'rootCause', 'rtl', 'pic', 'deadline', 'verification', 'updatedAt'
+                  ])
+                )
+                // Action: Auditee updates evidence (Google link only) & RTL response
+                || (
+                  isAuditeeForUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId)
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'actualEvidence', 'rootCause', 'rtl', 'pic', 'deadline', 'updatedAt'
+                  ])
+                  && (
+                    incoming().actualEvidence == existing().actualEvidence
+                    || incoming().actualEvidence == ''
+                    || isValidGoogleEvidenceUrl(incoming().actualEvidence)
+                  )
+                )
+              )
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(itemId)
+          && isKetuaLpm();
+      }
+
+      // --- Subcollection: activityLogs (Append-only per-item audit history) ---
+      match /activityLogs/{logId} {
+        allow get: if isValidId(sessionId)
+          && isValidId(logId)
+          && isVerified()
+          && exists(/databases/$(database)/documents/auditSessions/$(sessionId))
+          && canReadUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId);
+
+        allow list: if isVerified()
+          && isValidId(sessionId)
+          && exists(/databases/$(database)/documents/auditSessions/$(sessionId))
+          && canReadUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId);
+
+        allow create: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(logId)
+          && isValidAuditActivityLog(incoming(), sessionId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/auditSessions/$(sessionId))
+          && (
+            (isBootstrappedKetua() && incoming().actorRole == 'ketua_lpm')
+            || (hasUserDoc() && incoming().actorRole == currentUserDoc().role)
+          )
+          && (
+            isKetuaLpm()
+            || (
+              get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.status != 'completed'
+              && (
+                canAuditUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId)
+                || (
+                  isAuditeeForUnit(get(/databases/$(database)/documents/auditSessions/$(sessionId)).data.unitId)
+                  && incoming().changedFields.hasOnly([
+                    'actualEvidence', 'rootCause', 'rtl', 'pic', 'deadline'
+                  ])
+                )
+              )
+            )
+          );
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(logId)
+          && isKetuaLpm();
+      }
+    }
+
+    // --- Collection: rtmReviews (Management Review / RTM per unit led by Warek I/II/III or Ketua LPM) ---
+    match /rtmReviews/{reviewId} {
+      allow get: if isValidId(reviewId)
+        && isVerified()
+        && (
+          (resource == null && (isActiveUser() || isBootstrappedKetua()))
+          || (resource != null && canReadUnit(existing().unitId))
+        );
+
+      allow list: if isVerified() && canReadUnit(resource.data.unitId);
+
+      allow create: if isVerified()
+        && isValidId(reviewId)
+        && isValidRtmReview(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canExecuteRtmForUnit(incoming().unitId)
+        && (
+          (isBootstrappedKetua() && incoming().updatedByRole == 'ketua_lpm')
+          || (hasUserDoc() && incoming().updatedByRole == currentUserDoc().role)
+        );
+
+      allow update: if isVerified()
+        && isValidId(reviewId)
+        && isValidRtmReview(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().unitId == existing().unitId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && canExecuteRtmForUnit(existing().unitId)
+        && (
+          (isBootstrappedKetua() && incoming().updatedByRole == 'ketua_lpm')
+          || (hasUserDoc() && incoming().updatedByRole == currentUserDoc().role)
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'periode', 'tanggalRtm', 'pimpinanRtm', 'pesertaRtm', 'statusRtm',
+          'ringkasanKetercapaian', 'keputusanRtm', 'tindakLanjutPimpinan',
+          'updatedByName', 'updatedByRole', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidId(reviewId)
+        && isKetuaLpm();
+    }
+  }
+}

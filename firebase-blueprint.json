@@ -1,0 +1,459 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered SI-AMI UNIMEN user profile with 4-tier RBAC role, activation status, and unit assignments.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["email", "google"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["pending", "auditor", "auditee", "admin_lpm", "ketua_lpm", "rektor", "warek_1", "warek_2", "warek_3"]
+        },
+        "requestedRole": {
+          "type": "string",
+          "enum": ["auditor", "auditee", "admin_lpm", "ketua_lpm"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active", "suspended"]
+        },
+        "assignedUnitIds": {
+          "type": "array",
+          "description": "Unit IDs assigned to Auditee (by Ketua LPM) or Auditor (by Staf/Ketua LPM)."
+        },
+        "requestedUnitId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "activatedBy": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 65000
+        },
+        "nuptk": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "jabatan": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "authProvider",
+        "role",
+        "requestedRole",
+        "status",
+        "assignedUnitIds",
+        "requestedUnitId",
+        "activatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditSession": {
+      "title": "AuditSession",
+      "description": "An Internal Quality Audit (AMI) session for a specific UNIMEN institutional unit.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "periode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "auditorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "auditorNuptk": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "auditeeName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "auditeeNuptk": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "auditDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "in_review", "completed"]
+        },
+        "answeredCount": {
+          "type": "number"
+        },
+        "avgScore": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "unitId",
+        "periode",
+        "auditorName",
+        "auditeeName",
+        "auditDate",
+        "status",
+        "answeredCount",
+        "avgScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditEntry": {
+      "title": "AuditEntry",
+      "description": "Evaluation record for a single AMI audit criterion within an audit session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "score": {
+          "type": "string",
+          "enum": ["", "0", "1", "2", "3", "4", "N/A"]
+        },
+        "findingStatus": {
+          "type": "string",
+          "enum": ["", "Sesuai", "Observasi", "Ketidaksesuaian Minor", "Ketidaksesuaian Mayor"]
+        },
+        "actualEvidence": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "findingNotes": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "rootCause": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "rtl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "pic": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "verification": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "sessionId",
+        "itemId",
+        "score",
+        "findingStatus",
+        "actualEvidence",
+        "findingNotes",
+        "rootCause",
+        "rtl",
+        "pic",
+        "deadline",
+        "verification",
+        "updatedAt"
+      ]
+    },
+    "AuditActivityLog": {
+      "title": "AuditActivityLog",
+      "description": "Immutable activity history record tracking Auditor and Auditee modifications on a specific AMI matrix item.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["auditor", "auditee", "admin_lpm", "ketua_lpm"]
+        },
+        "actionType": {
+          "type": "string",
+          "enum": ["created", "updated"]
+        },
+        "changedFields": {
+          "type": "array",
+          "description": "List of entry field keys modified in this save action."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "sessionId",
+        "itemId",
+        "actorName",
+        "actorRole",
+        "actionType",
+        "changedFields",
+        "summary",
+        "createdAt"
+      ]
+    },
+    "RtmReview": {
+      "title": "RtmReview",
+      "description": "Management Review (Rapat Tinjauan Manajemen / RTM) evaluation and decision record per unit led by Wakil Rektor I/II/III or Ketua LPM.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "periode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "tanggalRtm": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "pimpinanRtm": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pesertaRtm": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "statusRtm": {
+          "type": "string",
+          "enum": ["belum_dilaksanakan", "berjalan", "selesai"]
+        },
+        "ringkasanKetercapaian": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "keputusanRtm": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "tindakLanjutPimpinan": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedByRole": {
+          "type": "string",
+          "enum": ["ketua_lpm", "warek_1", "warek_2", "warek_3"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "unitId",
+        "periode",
+        "tanggalRtm",
+        "pimpinanRtm",
+        "pesertaRtm",
+        "statusRtm",
+        "ringkasanKetercapaian",
+        "keputusanRtm",
+        "tindakLanjutPimpinan",
+        "updatedByName",
+        "updatedByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OfficialSignatory": {
+      "title": "OfficialSignatory",
+      "description": "Non-PII official signatory metadata (Nama, NUPTK, Jabatan) synced from Kepala LPM and Rektor profiles for AMI reports.",
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "type": "string",
+          "enum": ["ketua_lpm", "rektor"]
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nuptk": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "jabatan": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roleId",
+        "ownerId",
+        "displayName",
+        "nuptk",
+        "jabatan",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles with 8-role RBAC (auditor, auditee, admin_lpm, ketua_lpm, rektor, warek_1, warek_2, warek_3), activation status, unit assignments, and identity metadata (photoUrl, nuptk, jabatan)."
+    },
+    "/signatories/{roleId}": {
+      "schema": { "$ref": "#/entities/OfficialSignatory" },
+      "description": "Official institutional signatory name and NUPTK (ketua_lpm, rektor) synced for AMI report QR signatures."
+    },
+    "/auditSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AuditSession" },
+      "description": "Shared unit-level AMI audit sessions accessible to LPM, Leadership (Rektor/Warek), assigned Auditors, and assigned Auditees."
+    },
+    "/auditSessions/{sessionId}/entries/{itemId}": {
+      "schema": { "$ref": "#/entities/AuditEntry" },
+      "description": "Individual audit item evaluations with tiered Auditor/LPM vs Auditee write permissions."
+    },
+    "/auditSessions/{sessionId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditActivityLog" },
+      "description": "Append-only per-item audit history logs tracking changes made by Auditors and Auditees."
+    },
+    "/rtmReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/RtmReview" },
+      "description": "Rapat Tinjauan Manajemen (RTM) records per UNIMEN unit managed by Wakil Rektor I, II, III and Ketua LPM, readable by Rektor and unit stakeholders."
+    }
+  }
+}

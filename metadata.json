@@ -1,0 +1,8 @@
+{
+  "name": "SI-AMI UNIMEN — Sistem Audit Mutu Internal",
+  "description": "Aplikasi web Audit Mutu Internal (AMI) untuk 14 Lembaga, Biro, dan Unit Kerja Universitas Muhammadiyah Enrekang berbasis matriks instrumen resmi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
